@@ -153,10 +153,47 @@ def handle(method: str, path: str, body: dict | None, cookies: dict, headers: di
                 return json_bytes({"error": str(e)}, 403) + (None, None, None)
             svc = import_module(f"services.{modname}")
             try:
-                item = svc.create_item(body or {}, u["username"])
+                lane = str((body or {}).pop("lane", "official") or "official")
+                if "lane" in (svc.create_item.__code__.co_varnames or ()):
+                    item = svc.create_item(body or {}, u["username"], lane)
+                else:
+                    item = svc.create_item(body or {}, u["username"])
             except ValueError as e:
                 return json_bytes({"error": str(e)}, 400) + (None, None, None)
-            return json_bytes({"item": item}) + (None, None, None)
+            # 幂等写口的侧车信息（收据/重放标记）从业务行里拆出，三面同键可核
+            sidecar = {}
+            for k in ("receipt", "idempotent", "result_code", "lane"):
+                if k in item:
+                    sidecar[k] = item.pop(k)
+            return json_bytes({"item": item, **sidecar}) + (None, None, None)
+        if slug == "drops" and path == base + "/receipts" and method == "GET":
+            try:
+                require_login(req)
+            except PermissionError:
+                return json_bytes({"error": "未登录"}, 401) + (None, None, None)
+            svc = import_module(f"services.{modname}")
+            drop_no = req.query.get("drop_no") or ""
+            if not drop_no:
+                return json_bytes({"error": "drop_no不能为空"}, 400) + (None, None, None)
+            return json_bytes({
+                "drop_no": drop_no,
+                "detail": svc.replay_detail(drop_no),
+                "receipts": svc.list_receipts(drop_no),
+            }) + (None, None, None)
+        if slug == "drops" and path == base + "/eligible" and method == "GET":
+            try:
+                require_login(req)
+            except PermissionError:
+                return json_bytes({"error": "未登录"}, 401) + (None, None, None)
+            svc = import_module(f"services.{modname}")
+            brush_no = req.query.get("brush_no") or ""
+            if not brush_no:
+                return json_bytes({"error": "brush_no不能为空"}, 400) + (None, None, None)
+            return json_bytes({
+                "brush_no": brush_no,
+                "items": svc.eligible_drops_for_brush(brush_no)
+                if hasattr(svc, "eligible_drops_for_brush") else [],
+            }) + (None, None, None)
         if path.startswith(base + "/") and path.endswith("/status") and method == "POST":
             try:
                 u = require_write(req)

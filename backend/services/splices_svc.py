@@ -1,10 +1,15 @@
 # -*- coding: utf-8 -*-
-"""缫丝茧检台 · 捻接台（轧染/色牢度/渥堆/F0/扣留匣/切向 禁同骨）。"""
+"""缫丝茧检台 · 捻接台（认单门闩：只接收据联查的正式切断落绪）。
+
+禁止只靠唯一索引而无收据联查：drop_end 里无正式收据的行（含同键脏写双行）
+在捻接台一律不认，防止把无收据双行当两单接的假绿。
+"""
 from __future__ import annotations
 
 from typing import Any
 
 from db import audit, connect, now_iso
+from services.idempotency import OFFICIAL_RECEIPT_JOIN
 
 
 def list_items(limit: int = 200) -> list[dict[str, Any]]:
@@ -17,6 +22,17 @@ def get_item(item_id: int) -> dict[str, Any] | None:
     with connect() as conn:
         r = conn.execute("SELECT * FROM splice_desk WHERE id=?", (item_id,)).fetchone()
     return dict(r) if r else None
+
+
+def eligible_drops_for_brush(brush_no: str) -> list[dict[str, Any]]:
+    """捻接台认单：只认与正式收据联得上的切断落绪，同键天然一单。"""
+    with connect() as conn:
+        rows = conn.execute(
+            OFFICIAL_RECEIPT_JOIN
+            + " WHERE d.brush_no=? GROUP BY d.id ORDER BY d.id",
+            (brush_no,),
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -32,6 +48,14 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         raise ValueError("joints不能为空")
     if data.get("status") in (None, ""):
         raise ValueError("status不能为空")
+
+    # 认单门闩：无收据联查的切断落绪禁止接成捻接单（防假绿）
+    eligible = eligible_drops_for_brush(str(data["brush_no"]))
+    if not eligible:
+        raise ValueError(
+            f"brush_no={data['brush_no']} 无收据联查的正式切断落绪，捻接台禁止认单"
+        )
+
     data["joints"] = float(data["joints"])
     data["created_at"] = now_iso()
     data["updated_at"] = now_iso()
@@ -44,9 +68,15 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
             "INSERT INTO splice_desk (" + ", ".join(cols) + ") VALUES (" + ph + ")",
             values,
         )
-        conn.commit()
         item_id = int(cur.lastrowid)
-    audit("splice_desk", item_id, "create", "捻接台写入", actor)
+        # 认单审计与写入同事务，避免第二次 fsync
+        conn.execute(
+            "INSERT INTO audit_log(table_name, row_id, action, detail, actor, created_at)"
+            " VALUES (?,?,?,?,?,?)",
+            ("splice_desk", item_id, "create",
+             f"捻接台写入，认单 {len(eligible)} 笔（收据联查）", actor, now_iso()),
+        )
+        conn.commit()
     item = get_item(item_id)
     if not item:
         raise ValueError("写入后读取失败")
@@ -97,161 +127,11 @@ def page_bundle() -> dict[str, Any]:
         "title": "捻接台",
         "table": "splice_desk",
         "summary": summarize(),
-        "note": "捻接台写口只服务本工序；下游可读须走 reel_gate 联读。",
+        "note": "捻接台只认收据联查的正式切断落绪；无据行/同键脏写双行一律不认。",
         "key_field": "splice_no",
     }
 
 
-def silkreel_check_01() -> str:
-    """值班核对 1：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对1|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_02() -> str:
-    """值班核对 2：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对2|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_03() -> str:
-    """值班核对 3：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对3|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_04() -> str:
-    """值班核对 4：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对4|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_05() -> str:
-    """值班核对 5：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对5|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_06() -> str:
-    """值班核对 6：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对6|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_07() -> str:
-    """值班核对 7：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对7|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_08() -> str:
-    """值班核对 8：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对8|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_09() -> str:
-    """值班核对 9：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对9|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_10() -> str:
-    """值班核对 10：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对10|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_11() -> str:
-    """值班核对 11：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对11|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_12() -> str:
-    """值班核对 12：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对12|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_13() -> str:
-    """值班核对 13：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对13|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_14() -> str:
-    """值班核对 14：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对14|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_15() -> str:
-    """值班核对 15：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对15|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_16() -> str:
-    """值班核对 16：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对16|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_17() -> str:
-    """值班核对 17：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对17|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_18() -> str:
-    """值班核对 18：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对18|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_19() -> str:
-    """值班核对 19：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对19|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_20() -> str:
-    """值班核对 20：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对20|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_21() -> str:
-    """值班核对 21：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对21|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_22() -> str:
-    """值班核对 22：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对22|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_23() -> str:
-    """值班核对 23：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对23|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_24() -> str:
-    """值班核对 24：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对24|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-def silkreel_check_25() -> str:
-    """值班核对 25：捻接台与邻工序对照，防止同皮填槽。"""
-    s = summarize()
-    detail = '捻接台|核对25|key=' + str(s.get('total'))
-    return detail + '|by=' + str(s.get('by_status'))
-
-
 def silkreel_bundle() -> list[str]:
-    return [fn() for fn in [silkreel_check_01, silkreel_check_02, silkreel_check_03, silkreel_check_04, silkreel_check_05, silkreel_check_06, silkreel_check_07, silkreel_check_08, silkreel_check_09, silkreel_check_10, silkreel_check_11, silkreel_check_12, silkreel_check_13, silkreel_check_14, silkreel_check_15, silkreel_check_16, silkreel_check_17, silkreel_check_18, silkreel_check_19, silkreel_check_20, silkreel_check_21, silkreel_check_22, silkreel_check_23, silkreel_check_24, silkreel_check_25]]
+    s = summarize()
+    return [f"捻接台|正式单={s['total']}|by={s['by_status']}"]

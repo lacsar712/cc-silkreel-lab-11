@@ -21,6 +21,14 @@
       <div id="data-table"></div>
     </section>
     <section class="card">
+      <h2>可认单切断落绪（收据联查，同键一单）</h2>
+      <div class="row">
+        <label>brush_no<input id="eligible-brush" placeholder="索绪批号" /></label>
+        <button type="button" id="btn-eligible">查可认单</button>
+      </div>
+      <div id="eligible-box" class="muted">尚未查询；无收据的落绪不会出现在这里</div>
+    </section>
+    <section class="card">
       <h2>本工序写入</h2>
       <form id="action-form" class="grid-form" data-write-only>
         <label>splice_no<input name="splice_no" type="text" required /></label>
